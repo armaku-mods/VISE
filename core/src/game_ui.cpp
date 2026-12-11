@@ -7757,12 +7757,14 @@ extern "C" int VISE_CALL game_ui_picture_ready(void* reference, void*) noexcept
         uint32_t height = 0u;
         if (key != 0u && find_picture_by_key(*runtime, key, picture_key, hash, width, height) &&
             width <= 512u && height <= 512u) {
-            static std::atomic<uint64_t> last_ready{0u};
-            if (last_ready.exchange(key) != key) {
-                char line[160] = {};
-                std::snprintf(line, sizeof(line), "game ui picture gate: ready for 0x%016llX",
-                              static_cast<unsigned long long>(key));
-                report(*runtime, line);
+            if constexpr (research_lines) {
+                static std::atomic<uint64_t> last_ready{0u};
+                if (last_ready.exchange(key) != key) {
+                    char line[160] = {};
+                    std::snprintf(line, sizeof(line), "game ui picture gate: ready for 0x%016llX",
+                                  static_cast<unsigned long long>(key));
+                    report(*runtime, line);
+                }
             }
             // The callers read al as a bool; 0x13B8880 turns it into its own
             // state 1 + 3 * ready, where 4 is "loaded".
@@ -7792,12 +7794,14 @@ extern "C" void VISE_CALL game_ui_picture_size(void* out_size, uint64_t key) noe
             width <= 512u && height <= 512u) {
             const float size[2] = {static_cast<float>(width), static_cast<float>(height)};
             std::memcpy(out_size, size, sizeof(size));
-            static std::atomic<uint64_t> last_size{0u};
-            if (last_size.exchange(key) != key) {
-                char line[160] = {};
-                std::snprintf(line, sizeof(line), "game ui picture gate: size %ux%u for 0x%016llX",
-                              width, height, static_cast<unsigned long long>(key));
-                report(*runtime, line);
+            if constexpr (research_lines) {
+                static std::atomic<uint64_t> last_size{0u};
+                if (last_size.exchange(key) != key) {
+                    char line[160] = {};
+                    std::snprintf(line, sizeof(line), "game ui picture gate: size %ux%u for 0x%016llX",
+                                  width, height, static_cast<unsigned long long>(key));
+                    report(*runtime, line);
+                }
             }
             return;
         }
