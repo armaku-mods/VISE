@@ -9,6 +9,10 @@ add_library(vise_offline_core STATIC
     src/swf_raster.cpp
     src/game_ui.cpp
     src/game_watchdog.cpp
+    src/gps_route.cpp
+    src/cash.cpp
+    src/save_blob.cpp
+    src/script_pool_guard.cpp
     src/hud_hint.cpp
     src/hook_memory.cpp
     src/interaction_text.cpp

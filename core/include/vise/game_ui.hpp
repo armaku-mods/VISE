@@ -273,7 +273,8 @@ typedef struct vise_gameui_api_v1 {
     vise_status_t (VISE_CALL* picture_release)(void* ctx, uint64_t key);
     /* Answer an existing title asset id with one of our pictures. Useful for
      * replacing a stock phone icon or radio tile; the picture must be loaded
-     * and the alias is removed with its picture. */
+     * and the alias is removed with its picture. Picture key 0 removes the
+     * alias of `asset_key` (NOT_FOUND when there is none). */
     vise_status_t (VISE_CALL* picture_bind)(
         void* ctx,
         uint64_t asset_key,
@@ -324,6 +325,55 @@ typedef struct vise_gameui_api_v1 {
         float y,
         float w,
         float h);
+    /* The home grid's focused app among ours (0: none of ours), from the
+     * phone's highlight messages. The phone script names only its own apps in
+     * the focused-app pill, so this writes the app's label there. */
+    vise_status_t (VISE_CALL* phone_app_focus)(void* ctx, uint32_t id);
+    /* Make app `id` a clone of the stock app `stock_id` (0: undo) from its
+     * next landing on: the tile carries the stock id, so the phone opens that
+     * app from it. */
+    vise_status_t (VISE_CALL* phone_app_clone)(void* ctx, uint32_t id, uint32_t stock_id);
+    /* The grid index app `id` last landed at. */
+    vise_status_t (VISE_CALL* phone_app_slot)(void* ctx, uint32_t id, int32_t* out_slot);
+    /* Locked: while it has the focus the pill shows the game's lock line
+     * ("not available") instead of the label, as for a stock app the game
+     * locks. Takes effect at the next phone_app_focus. */
+    vise_status_t (VISE_CALL* phone_app_lock)(void* ctx, uint32_t id, int32_t locked);
+    /* Live words on an open stock screen: watch a label hash (found in the
+     * field the script writes it to while the screen builds), then show
+     * another label hash in that field; showing the watched hash restores it.
+     * UNAVAILABLE while the field is not known or no longer holds ours. */
+    vise_status_t (VISE_CALL* phone_label_watch)(void* ctx, uint32_t hash, int32_t on);
+    vise_status_t (VISE_CALL* phone_label_show)(void* ctx, uint32_t hash, uint32_t shown);
+
+    /* Script data in the title's story saves (one blob per save, at most
+     * 4096 bytes). save_data_get copies the current payload; the generation
+     * starts at 0 and goes up each time the title loads a story save, whose
+     * blob then becomes the payload (present 0: the save had none).
+     * save_data_set replaces the payload for the next save, only while
+     * `generation` is still current (else NOT_FOUND). UNAVAILABLE when the
+     * game save API could not be wrapped. */
+    vise_status_t (VISE_CALL* save_data_get)(
+        void* ctx,
+        uint64_t* out_generation,
+        char* buffer,
+        uint32_t capacity,
+        uint32_t* out_size,
+        int32_t* out_present);
+    vise_status_t (VISE_CALL* save_data_set)(
+        void* ctx,
+        uint64_t generation,
+        const char* data,
+        uint32_t size);
+    /* The flag SET_MISSION_FLAG sets (1.0.2.1 has no getter native): 1 while
+     * a mission holds it. NOT_SUPPORTED when the setter's bytes differ. */
+    vise_status_t (VISE_CALL* mission_flag_get)(void* ctx, int32_t* out_on);
+    /* Rows a stock screen shows only in some saves (the Settings screen's
+     * plug-in section and first row): while on, the two bool fields 8 and 7
+     * bytes before the watched label (phone_label_watch) read 1 and are
+     * notified; off puts the script's values back. NOT_FOUND for a label not
+     * watched, NOT_SUPPORTED when the bytes are no bools. */
+    vise_status_t (VISE_CALL* phone_label_rows)(void* ctx, uint32_t hash, int32_t on);
 } vise_gameui_api_v1;
 
 #ifdef __cplusplus

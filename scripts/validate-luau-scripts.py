@@ -295,6 +295,7 @@ RUNTIME_SLOT_TYPES: dict[str, tuple[int, int]] = {
     "vec3": (2, 3),
     "buf": (1, 1),
     "buffer": (1, 1),
+    "sbuf": (1, 1),
     "str": (1, 1),
     "string": (1, 1),
 }
@@ -307,6 +308,7 @@ VISE_BUILTIN_NATIVES: dict[str, str] = {
     "VISE::_SET_INTERACTION_PROMPT_TEXT": "i32,buf->",
     "VISE::_SET_TEXT_LABEL": "u32,buf->b",
     "VISE::_CLEAR_TEXT_LABEL": "u32->b",
+    "VISE::_GET_TEXT_LABEL": "u32,buf,i32->i32",
     "VISE::_ADD_TEXT_MESSAGE": "u32->b",
     "VISE::_LOAD_OUTFIT_COLLECTION": "i32->b",
     "VISE::_CREATE_VEHICLE": "u64,v3,f32->i32",
@@ -316,6 +318,8 @@ VISE_BUILTIN_NATIVES: dict[str, str] = {
     "VISE::_CREATE_PED": "u64,v3,f32->i32",
     "VISE::_SHOW_OBJECTIVE": "buf,i32->u32",
     "VISE::_CLEAR_OBJECTIVE": "u32->b",
+    "VISE::_START_GPS_ROUTE": "i32,u32,u32,v3,h->i32",
+    "VISE::_ADD_CASH": "u32,i64->i64",
 }
 
 # Exact 64-bit hashes for VISE's built-in natives (hud_hint.hpp, interaction_text.hpp, text_labels.hpp,
@@ -325,6 +329,7 @@ VISE_BUILTIN_NATIVE_HASHES: dict[str, str] = {
     "0X5649534549505431": "VISE::_SET_INTERACTION_PROMPT_TEXT",
     "0X5649534554584C31": "VISE::_SET_TEXT_LABEL",
     "0X5649534554584C30": "VISE::_CLEAR_TEXT_LABEL",
+    "0X5649534554584C47": "VISE::_GET_TEXT_LABEL",
     "0X5649534554584D31": "VISE::_ADD_TEXT_MESSAGE",
     "0X564953454F434C31": "VISE::_LOAD_OUTFIT_COLLECTION",
     "0X5649534543525631": "VISE::_CREATE_VEHICLE",
@@ -334,6 +339,8 @@ VISE_BUILTIN_NATIVE_HASHES: dict[str, str] = {
     "0X5649534550454431": "VISE::_CREATE_PED",
     "0X564953454F424A31": "VISE::_SHOW_OBJECTIVE",
     "0X564953454F424A30": "VISE::_CLEAR_OBJECTIVE",
+    "0X5649534547505331": "VISE::_START_GPS_ROUTE",
+    "0X5649534543415331": "VISE::_ADD_CASH",
 }
 
 # Same-slot spellings, folded to one form when comparing signatures.
@@ -475,7 +482,7 @@ def vise_builtin_diagnostic(
 
 
 # Slot types parse_signature() accepts only on the argument side.
-ARGUMENT_ONLY_SLOT_TYPES: frozenset[str] = frozenset({"buf", "buffer"})
+ARGUMENT_ONLY_SLOT_TYPES: frozenset[str] = frozenset({"buf", "buffer", "sbuf"})
 
 # Exact named key table from plugins/luau/src/input_keys.cpp (kNamedKeys + kExtraPunctuation).
 INPUT_NAMED_KEYS: frozenset[str] = frozenset({

@@ -1003,8 +1003,18 @@ private:
     static int gameui_page_close(lua_State*);
     static int gameui_page_update(lua_State*);
     static int gameui_page_poll(lua_State*);
+    static int gameui_save_get(lua_State*);
+    static int gameui_save_set(lua_State*);
+    static int gameui_mission_flag(lua_State*);
     static int gameui_phone_app_add(lua_State*);
     static int gameui_phone_app_remove(lua_State*);
+    static int gameui_phone_app_focus(lua_State*);
+    static int gameui_phone_app_clone(lua_State*);
+    static int gameui_phone_app_slot(lua_State*);
+    static int gameui_phone_app_lock(lua_State*);
+    static int gameui_phone_label_watch(lua_State*);
+    static int gameui_phone_label_show(lua_State*);
+    static int gameui_phone_label_rows(lua_State*);
     static int gameui_phone_reminder_add(lua_State*);
     static int gameui_phone_message_send(lua_State*);
     static int gameui_phone_feed_post(lua_State*);
@@ -1463,12 +1473,32 @@ int Script::install_api(lua_State* vm)
     lua_setfield(vm, -2, "page_update");
     lua_pushcfunction(vm, gameui_page_poll, "vise.gameui.page_poll");
     lua_setfield(vm, -2, "page_poll");
+    lua_pushcfunction(vm, gameui_save_get, "vise.gameui.save_get");
+    lua_setfield(vm, -2, "save_get");
+    lua_pushcfunction(vm, gameui_save_set, "vise.gameui.save_set");
+    lua_setfield(vm, -2, "save_set");
+    lua_pushcfunction(vm, gameui_mission_flag, "vise.gameui.mission_flag");
+    lua_setfield(vm, -2, "mission_flag");
 
-    lua_createtable(vm, 0, 10);
+    lua_createtable(vm, 0, 18);
     lua_pushcfunction(vm, gameui_phone_app_add, "vise.gameui.phone.app_add");
     lua_setfield(vm, -2, "app_add");
     lua_pushcfunction(vm, gameui_phone_app_remove, "vise.gameui.phone.app_remove");
     lua_setfield(vm, -2, "app_remove");
+    lua_pushcfunction(vm, gameui_phone_app_focus, "vise.gameui.phone.app_focus");
+    lua_setfield(vm, -2, "app_focus");
+    lua_pushcfunction(vm, gameui_phone_app_clone, "vise.gameui.phone.app_clone");
+    lua_setfield(vm, -2, "app_clone");
+    lua_pushcfunction(vm, gameui_phone_app_slot, "vise.gameui.phone.app_slot");
+    lua_setfield(vm, -2, "app_slot");
+    lua_pushcfunction(vm, gameui_phone_app_lock, "vise.gameui.phone.app_lock");
+    lua_setfield(vm, -2, "app_lock");
+    lua_pushcfunction(vm, gameui_phone_label_watch, "vise.gameui.phone.label_watch");
+    lua_setfield(vm, -2, "label_watch");
+    lua_pushcfunction(vm, gameui_phone_label_show, "vise.gameui.phone.label_show");
+    lua_setfield(vm, -2, "label_show");
+    lua_pushcfunction(vm, gameui_phone_label_rows, "vise.gameui.phone.label_rows");
+    lua_setfield(vm, -2, "label_rows");
     lua_pushcfunction(vm, gameui_phone_reminder_add, "vise.gameui.phone.reminder_add");
     lua_setfield(vm, -2, "reminder_add");
     lua_pushcfunction(vm, gameui_phone_message_send, "vise.gameui.phone.message_send");
@@ -1851,25 +1881,35 @@ void pack_native_args(lua_State* vm, const ParsedSignature& sig, int first_arg,
             arg_idx += 3;
             break;
         }
-        case NativeSlotType::buffer: {
+        case NativeSlotType::buffer:
+        case NativeSlotType::script_struct: {
             // The buffer is an argument on the Luau stack, so it stays alive (and Luau's
             // collector never moves it) until the native returns.
+            // A script struct starts with an 8-byte header and its fields are 16-byte aligned
+            // after it (TASK_FOLLOW_NAV_MESH_TO_COORD reads its target with vmovaps at +0x08).
+            const std::uintptr_t offset =
+                sig.args[i] == NativeSlotType::script_struct ? 8u : 0u;
             std::size_t len = 0;
             void* bytes = luaL_checkbuffer(vm, arg_idx, &len);
             if (len == 0u || !bytes)
                 luaL_argerror(vm, arg_idx, "buf argument must not be empty");
             auto address = reinterpret_cast<std::uintptr_t>(bytes);
-            if (const void* copied = copies.find(bytes)) {
+            const void* copied = copies.find(bytes);
+            if (copied != nullptr &&
+                reinterpret_cast<std::uintptr_t>(copied) % native_buffer_alignment == offset) {
                 address = reinterpret_cast<std::uintptr_t>(copied);
-            } else if (address % native_buffer_alignment != 0u) {
+            } else if (copied != nullptr) {
+                luaL_argerror(vm, arg_idx, "one buffer passed as buf and sbuf");
+            } else if (address % native_buffer_alignment != offset) {
                 // The copy is a Luau buffer left on the stack, like a str argument's copy: it
                 // stays alive and in place until the native returns, and it counts against
                 // the script's memory limit.
                 luaL_checkstack(vm, 1, "native buf argument");
                 auto* room = static_cast<char*>(
-                    lua_newbuffer(vm, len + native_buffer_alignment - 1u));
-                address = (reinterpret_cast<std::uintptr_t>(room) + native_buffer_alignment - 1u) &
-                          ~(native_buffer_alignment - 1u);
+                    lua_newbuffer(vm, len + native_buffer_alignment - 1u + offset));
+                address = ((reinterpret_cast<std::uintptr_t>(room) + native_buffer_alignment - 1u) &
+                           ~(native_buffer_alignment - 1u)) +
+                          offset;
                 auto* aligned = reinterpret_cast<void*>(address);
                 std::memcpy(aligned, bytes, len);
                 copies.items[copies.count] = {bytes, aligned, len};
@@ -1955,6 +1995,7 @@ int push_native_returns(lua_State* vm, const ParsedSignature& sig, const vise::N
             break;
         }
         case NativeSlotType::buffer:
+        case NativeSlotType::script_struct:
             // parse_signature() rejects buf returns.
             slot += 1u;
             break;
@@ -4492,6 +4533,73 @@ int Script::gameui_page_poll(lua_State* vm)
     return 1;
 }
 
+// Hashes above 0x7FFFFFFF do not fit luaL_checkinteger.
+uint32_t check_u32(lua_State* vm, int index)
+{
+    const double value = luaL_checknumber(vm, index);
+    if (value < 0.0 || value > 4294967295.0)
+        luaL_argerror(vm, index, "expected a 32-bit unsigned value");
+    return static_cast<uint32_t>(value);
+}
+
+// The generation and the payload (nil when the loaded save had none).
+int Script::gameui_save_get(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->save_data_get)
+        return push_gameui_unavailable(vm);
+    char buffer[4096];
+    uint64_t generation = 0u;
+    uint32_t size = 0u;
+    int32_t present = 0;
+    const vise_status_t status = bridge->save_data_get(bridge->ctx, &generation, buffer,
+                                                       sizeof(buffer), &size, &present);
+    if (status != VISE_OK)
+        return push_gameui_status(vm, status);
+    lua_pushnumber(vm, static_cast<double>(generation));
+    if (present)
+        lua_pushlstring(vm, buffer, size);
+    else
+        lua_pushnil(vm);
+    return 2;
+}
+
+// true/false, or nil and the reason.
+int Script::gameui_mission_flag(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->mission_flag_get) {
+        lua_pushnil(vm);
+        lua_pushstring(vm, vise_status_name(VISE_ERR_UNAVAILABLE));
+        return 2;
+    }
+    int32_t on = 0;
+    const vise_status_t status = bridge->mission_flag_get(bridge->ctx, &on);
+    if (status != VISE_OK) {
+        lua_pushnil(vm);
+        lua_pushstring(vm, vise_status_name(status));
+        return 2;
+    }
+    lua_pushboolean(vm, on != 0);
+    return 1;
+}
+
+int Script::gameui_save_set(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->save_data_set)
+        return push_gameui_unavailable(vm);
+    const double generation = luaL_checknumber(vm, 1);
+    if (generation < 0.0 || generation > 9007199254740992.0)
+        luaL_argerror(vm, 1, "expected a generation from save_get");
+    size_t size = 0u;
+    const char* data = luaL_checklstring(vm, 2, &size);
+    if (size > 4096u)
+        luaL_argerror(vm, 2, "at most 4096 bytes");
+    return push_gameui_ok(vm, bridge->save_data_set(bridge->ctx, static_cast<uint64_t>(generation),
+                                                    data, static_cast<uint32_t>(size)));
+}
+
 int Script::gameui_phone_app_add(lua_State* vm)
 {
     const auto* bridge = gameui_bridge(vm);
@@ -4507,6 +4615,20 @@ int Script::gameui_phone_app_add(lua_State* vm)
     }
     uint32_t id = 0u;
     const vise_status_t status = bridge->phone_app_add(bridge->ctx, name, label, icon, &id);
+    // The 4th argument clones a stock app (see phone_app_clone). The id is
+    // known even while the phone is closed, so the clone is set before the
+    // tile first lands.
+    if (id != 0u && !lua_isnoneornil(vm, 4) && bridge->phone_app_clone) {
+        const vise_status_t cloned = bridge->phone_app_clone(bridge->ctx, id, check_u32(vm, 4));
+        if (cloned != VISE_OK)
+            return push_gameui_status(vm, cloned);
+    }
+    // Queued while the phone is closed: nil, the reason, and the id it will have.
+    if (status == VISE_ERR_UNAVAILABLE && id != 0u) {
+        const int pushed = push_gameui_status(vm, status);
+        lua_pushnumber(vm, static_cast<double>(id));
+        return pushed + 1;
+    }
     return push_gameui_id(vm, status, id);
 }
 
@@ -4517,6 +4639,75 @@ int Script::gameui_phone_app_remove(lua_State* vm)
         return push_gameui_unavailable(vm);
     const auto id = static_cast<uint32_t>(luaL_checkinteger(vm, 1));
     return push_gameui_ok(vm, bridge->phone_app_remove(bridge->ctx, id));
+}
+
+int Script::gameui_phone_app_focus(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_app_focus)
+        return push_gameui_unavailable(vm);
+    const auto id = static_cast<uint32_t>(luaL_optinteger(vm, 1, 0));
+    return push_gameui_ok(vm, bridge->phone_app_focus(bridge->ctx, id));
+}
+
+int Script::gameui_phone_app_clone(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_app_clone)
+        return push_gameui_unavailable(vm);
+    return push_gameui_ok(vm, bridge->phone_app_clone(bridge->ctx, check_u32(vm, 1),
+                                                      lua_isnoneornil(vm, 2) ? 0u : check_u32(vm, 2)));
+}
+
+int Script::gameui_phone_app_lock(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_app_lock)
+        return push_gameui_unavailable(vm);
+    const uint32_t id = check_u32(vm, 1);
+    const int locked = lua_toboolean(vm, 2);
+    return push_gameui_ok(vm, bridge->phone_app_lock(bridge->ctx, id, locked));
+}
+
+int Script::gameui_phone_label_watch(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_label_watch)
+        return push_gameui_unavailable(vm);
+    const uint32_t hash = check_u32(vm, 1);
+    const int on = lua_isnoneornil(vm, 2) ? 1 : lua_toboolean(vm, 2);
+    return push_gameui_ok(vm, bridge->phone_label_watch(bridge->ctx, hash, on));
+}
+
+int Script::gameui_phone_label_show(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_label_show)
+        return push_gameui_unavailable(vm);
+    return push_gameui_ok(vm, bridge->phone_label_show(bridge->ctx, check_u32(vm, 1), check_u32(vm, 2)));
+}
+
+int Script::gameui_phone_label_rows(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_label_rows)
+        return push_gameui_unavailable(vm);
+    const uint32_t hash = check_u32(vm, 1);
+    const int on = lua_isnoneornil(vm, 2) ? 1 : lua_toboolean(vm, 2);
+    return push_gameui_ok(vm, bridge->phone_label_rows(bridge->ctx, hash, on));
+}
+
+int Script::gameui_phone_app_slot(lua_State* vm)
+{
+    const auto* bridge = gameui_bridge(vm);
+    if (!bridge || !bridge->phone_app_slot)
+        return push_gameui_unavailable(vm);
+    int32_t slot = -1;
+    const vise_status_t status = bridge->phone_app_slot(bridge->ctx, check_u32(vm, 1), &slot);
+    if (status != VISE_OK)
+        return push_gameui_status(vm, status);
+    lua_pushnumber(vm, static_cast<double>(slot));
+    return 1;
 }
 
 int Script::gameui_phone_reminder_add(lua_State* vm)
@@ -4869,10 +5060,11 @@ int Script::gameui_picture_bind(lua_State* vm)
         return push_gameui_unavailable(vm);
     uint64_t asset_key = 0u;
     uint64_t picture_key = 0u;
+    // No picture (nil or 0) removes the asset's alias.
     if (!read_gameui_u64(vm, 1, asset_key) || !read_gameui_u64(vm, 2, picture_key) ||
-        asset_key == 0u || picture_key == 0u) {
+        asset_key == 0u) {
         lua_pushboolean(vm, 0);
-        lua_pushliteral(vm, "asset and picture must be non-zero 64-bit keys");
+        lua_pushliteral(vm, "asset must be a non-zero 64-bit key, picture a 64-bit key or nil");
         return 2;
     }
     return push_gameui_ok(

@@ -19,6 +19,9 @@ struct CoreConfig {
     // For debugging plugins: stop the game's own 30 s hang check (see
     // vise/game_watchdog.hpp), so a breakpoint does not end the game.
     bool stop_game_watchdog = false;
+    // The picture gate's ready-test and natural-size detours (small pictures
+    // on phone tiles); off leaves them out.
+    bool picture_gate = true;
     std::string profiles_dir = "profiles";
     std::string plugins_dir = "plugins";
     std::string scripts_dir = "scripts";

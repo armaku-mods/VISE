@@ -249,6 +249,11 @@ struct GameUiRuntime {
         uint32_t name_hash = 0u;
         uint32_t label_hash = 0u;
         uint64_t icon_key = 0u;
+        // A clone carries a stock app's id, so the phone script opens that
+        // app from our tile; 0 = the tile carries `id`.
+        uint32_t clone_of = 0u;
+        int32_t slot = -1; // grid index where it last landed
+        bool locked = false; // the pill says "not available" like a stock app the game locks
         bool active = false;
         bool added = false;
     };
@@ -257,6 +262,8 @@ struct GameUiRuntime {
     std::atomic<bool> phone_disabled{false};
     std::atomic<uint64_t> phone_home{0u};
     std::atomic<uint64_t> phone_wallpaper{0u};
+    std::atomic<uint32_t> phone_focus_label{0u}; // label of our focused app, 0 none
+    std::atomic<bool> phone_focus_locked{false};
     std::atomic<bool> phone_fill_active{false};
     std::mutex phone_mutex; // guards the fields below
     std::array<PhoneApp, 8> phone_apps{};
@@ -478,6 +485,10 @@ void game_ui_override_hook_install(
     void* asset_original,
     void* ready_original,
     void* size_original) noexcept;
+// The gate detours' original-function slots, handed to the hook installs so the
+// trampoline is set before the patch goes live.
+std::atomic<void*>& game_ui_picture_ready_original() noexcept;
+std::atomic<void*>& game_ui_picture_size_original() noexcept;
 void game_ui_set_override_ready(GameUiRuntime& runtime, bool ready) noexcept;
 void game_ui_set_pages_ready(GameUiRuntime& runtime, bool text_hook_active) noexcept;
 void game_ui_radio_hook_install(void* original) noexcept;
@@ -542,8 +553,11 @@ extern "C" void* VISE_CALL game_ui_asset_override(
     void* data,
     uint64_t asset_key,
     void* place) noexcept;
-extern "C" int VISE_CALL game_ui_picture_ready(void* reference) noexcept;
-extern "C" bool VISE_CALL game_ui_picture_size(void* out_size, uint64_t key) noexcept;
+// Ready test 0x1413B8A20: `bool(reference)` with the asset key at +8; entered
+// from a NearHook stub, so the second argument is the stub's context.
+extern "C" int VISE_CALL game_ui_picture_ready(void* reference, void* context) noexcept;
+// Natural size 0x1415BE960: writes two floats (width, height).
+extern "C" void VISE_CALL game_ui_picture_size(void* out_size, uint64_t key) noexcept;
 extern "C" void VISE_CALL game_ui_radio_parser(void* parser, void* storage_field) noexcept;
 extern "C" void** VISE_CALL game_ui_archive_create(void* source, void** out, uint64_t a3, void* a4,
                                                    void* a5, uint64_t a6, uint64_t a7) noexcept;
@@ -560,6 +574,9 @@ extern "C" void VISE_CALL game_ui_phone_unregister_object(void* cell, void* cont
 extern "C" void VISE_CALL game_ui_phone_field_changed(void* cell, void* context) noexcept;
 extern "C" void VISE_CALL game_ui_phone_array_cleared(void* cell, void* context) noexcept;
 extern "C" void VISE_CALL game_ui_phone_text_created(void* cell, void* context) noexcept;
+
+// Notifies the UI that a script field changed, under the UI lock; false when the phone hooks are not ready.
+bool game_ui_notify_field(uint64_t field) noexcept;
 
 } // namespace vise::core
 

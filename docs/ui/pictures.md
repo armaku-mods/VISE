@@ -51,26 +51,39 @@ dictionary space.
 A loaded picture's key is also answerable as an **asset id**, which is what phone icons, wallpapers
 and radio tiles use.
 
-- Hook `0x144037A10` (entry `41 56 56 57 53 48 83 EC 58 48 89 CF 4C 89 C1`, patch 16). For a key in
-  our picture table (or an alias added by `picture_bind`) it calls the store lookup
-  `0x141A2FED0(renderer=[context+0x18], use=1, pictureKey, joaat(name), &place)` and wraps the result
-  with `0x144036F20(renderer, texture, 0, [data+0x10], 0x3fffff, pictureKey, &place)`. Every other key
-  goes to the title.
-- Picture gate: the call-site group is checked byte for byte before the hooks go in:
-  `0x13B88D7 e8 44 01 00 00`, `0x22CAD03 e8 18 DD 0E FF`, `0x15BE764 e8 F7 01 00 00`,
-  `0x173CB25 e8 F6 BE C7 FF`, `0x13B89C7 e8 04 10 5B 00`. The first two and the type 12 slot site all
-  call the ready test `0x1413B8A20`; the natural-size site calls `0x1415BE960`. We hook those two
-  callees: ready returns 4 ("loaded") for our keys, size writes our width/height. The other two sites
-  are checked but not changed.
+- Hook `0x144037A10` (entry `41 56 56 57 53 48 83 EC 58 48 89 CF 4C 89 C1`, patch 15). The patch
+  must end there: byte 16 starts `mov r14, r9` (`4D 89 CE`), which loads the place (the image
+  rectangle) the title reads later; a 16-byte patch resumed at `89 CE` (`mov esi, ecx`), so stock phone
+  icons and the wallpaper drew from whatever the detour left in r14 and vanished now and then.
+- For a key in our picture table (or an alias added by `picture_bind`) it wraps our texture the way
+  the title wraps a raw texture: `0x144036F20(renderer=[context+0x18], texture, 0, [data+0x10],
+  0x3fffff, 0, &place)`, no asset key and no store slot, so the image only holds the texture
+  (`+0x46`). Not the store lookup `0x141A2FED0`: it wraps the texture itself (with our TxdStore slot,
+  key 0) and returns the 0x38-byte image; wrapping that again treated the image as a texture, and the
+  wrap's holder increment at `+0x46` landed in the next allocation's vtable (later crash at
+  `larp-image+0x6ff06a`). The keyed path (an asset key in the wrap) is for keys in the title's asset
+  table. Every other key goes to the title.
+- Picture gate: an image element sets its key (`0x1413B89A0`, which also requests it), then asks the
+  ready test before it ever reaches the asset lookup; our keys are not in the title's asset table.
+  The call-site group is checked byte for byte before the hooks go in: `0x13B88D7 e8 44 01 00 00`,
+  `0x22CAD03 e8 18 DD 0E FF`, `0x15BE764 e8 F7 01 00 00`, `0x173CB25 e8 F6 BE C7 FF`,
+  `0x13B89C7 e8 04 10 5B 00`. Two detours:
+  - ready test `0x1413B8A20` (`bool(reference)`, key at `reference+8`; the callers read `al`, and
+    `0x1413B8880` turns it into its own state `1 + 3 * ready`, 4 = loaded): answers 1 for our keys. It
+    runs for every image element each frame, so it is a `NearHook` (threads suspended, one atomic
+    word, 6 bytes moved).
+  - natural size `0x1415BE960` (`(out, key)`, writes two **floats**): writes our width and height.
+    An `InlineHook` of 15 bytes (two arguments; the NearHook stub would clobber rdx).
+  `picture_gate = false` in `vise.ini` leaves both out.
 - Four override symbols (store lookup, wrap, ready test, natural size) are byte-checked 4/4; all five
   gate sites must match or the override is not installed. A fault disables the override until restart.
 - `picture_bind(assetKey, pictureKey)` answers an existing title asset id with one of our loaded
   pictures (for a stock phone icon or radio tile); the alias goes away with the picture.
-- Status: byte-checked and run in game. A 128×128 tile (radio and phone icon) answers correctly.
-  **Pictures larger than 512 px in either dimension are skipped** (stock asset kept): the full-size
-  phone wallpapers crash the title's image path (`larp-image+0x6ff06a`) when wrapped. The check is
-  size-based, so a wallpaper loaded under any name cannot reach the crashing path. Card pictures use
-  the `_txd`/`_txn` pair instead and do not need this override.
+- Status: run in game (2026-12-10) with a 128x128 phone tile: drawn, stock icons unaffected.
+  **Pictures larger than 512 px in either dimension are skipped** (stock asset kept), from the
+  wallpaper crash at `larp-image+0x6ff06a`; that crash came from the double wrap above, so the limit
+  may be lifted after a wallpaper test. Card pictures use the `_txd`/`_txn` pair instead and do not
+  need this override.
 
 Known keys for the 2x2 test picture (`scripts/examples/game_ui_quadrants.png`, red/green top,
 blue/white bottom) are reported by the example; the test host checks four known title keys against the

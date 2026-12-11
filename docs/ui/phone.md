@@ -93,8 +93,9 @@ the phone's own fill window**.
   dictionary/texture pair or a text handle), `+0x10` u8 red-dot badge, `+0x11`/`+0x12` two bools not
   read by the UI. The rest is copied from the template. The stock keys are answered by the title's
   own asset table, so they need no gate. A picture of ours is the same kind of key and needs the
-  picture gate (ready test and natural size), which this build leaves off; until then a custom icon
-  may draw blank while the stock clone is visible.
+  picture gate (ready test and natural size, see [pictures](pictures.md)). The home grid draws no
+  label under any tile (stock apps neither), and the tile's id in the phone's messages is VISE's own
+  number (`0x4C415001..`), not `joaat(name)`.
 - **Template.** The wrapper class must be `0x3300F2B0` and the item class `0x5E564F80`. The template
   is the last grid element that has a non-zero stock icon key (falling back to the last valid
   element), so cloning a trailing blank/dot element cannot make our app invisible. The wrapper class
@@ -118,7 +119,8 @@ the phone's own fill window**.
   called. `_REGISTER_TYPE` is not called (the script registers the type and fields at each open), and
   no GC handle is made (the notify makes its own). At most 8 apps of ours are tracked.
 - **API.** `phone.app_add(name, label?, icon?)` returns a stable synthetic id (`0x4C415001..`) and
-  deduplicates by `joaat(name)`. The label is a text-hook hash. The icon is a `picture_load` key the
+  deduplicates by `joaat(name)`. The label is a text-hook hash, or `#XXXXXXXX` for a game text label
+  by its hash (words set with `VISE::_SET_TEXT_LABEL`). The icon is a `picture_load` key the
   asset override answers; when it is 0 the template's stock icon key is kept, so the app draws a stock
   icon instead of an empty cell or a lone badge. The dot is 0. While the phone is open it returns
   `OK` (the app is queued and lands at the next grid clear); while the phone is closed it returns
@@ -126,6 +128,37 @@ the phone's own fill window**.
   live list still holds that id, moves later elements down, nulls the last slot, decrements
   count/increments changes and calls `_EVENTS_UI_NOTIFY_ARRAY_REMOVED_AT` (`0x145E526E0`). It only
   ever removes a wrapper whose item id is ours.
+- **Clone tile.** `phone.app_add(name, label, icon, stock_id)` (or `phone.app_clone(id, stock_id)` before
+  the tile lands) makes the tile carry a stock app's id: the phone script then opens that app from it
+  and names it in the pill with that app's label. `phone.app_slot(id)` gives the grid index it landed
+  at, which tells it apart from the stock tile in the highlight messages. `app_remove` takes out only
+  the last tile with that id, and only while an earlier one (the stock tile) is there too. While the
+  phone is closed `app_add` returns `false, "unavailable", id`.
+- **Locked app.** `phone.app_lock(id, locked)`: while a locked app of ours has the focus the pill gets what
+  gamemodes writes for a stock app it locks (`+0x44` 0x29A913F4, the lock line "not available", `+0x48`
+  0xFF4552BE, `+0x98` 0). Takes effect at the next `app_focus`; the open is the caller's to refuse.
+- **Live words on a stock screen.** A screen reads its words once, when it builds. `phone.label_watch(hash)`
+  records the field the script writes that label hash to (at the notified field or 2/4 bytes after it);
+  `phone.label_show(hash, other)` writes another label hash there and notifies, so the UI looks the text up
+  again; `label_show(hash, hash)` restores. It writes only while the field still holds the watched hash or the
+  one shown last (else `UNAVAILABLE` and the field is forgotten); the fields are forgotten when the home
+  unregisters. Only data-bound texts can change this way, not a layout's own texts.
+- **Rows a save lacks.** The Settings screen shows its plug-in section and its two plug-in rows only once the
+  player has those plug-ins (gamemodes `func_8bd45` sets the bools `+0x48` `_showPluginSection`, `+0x49`
+  `_plugin1Visible`, `+0x4A` `_plugin2Visible` of its data object; the first row's label is at `+0x50`; layout
+  `phone/app_settings/screens/app_settings_main` in `data/ui/ui_content`). `phone.label_rows(hash, on)` with the
+  watched label of the first row sets the two bytes 8 and 7 bytes before the label to 1 (section and first row;
+  the byte 6 before it would show the second row) and notifies (at once if the field is known, else when the screen builds), keeps
+  the script's own values when it writes them again, and puts them back on `false`. Use it only while a screen
+  of yours is up.
+- **Focused-app pill.** The pill under the grid names the focused app. gamemodes' focus handler (PS5
+  decompile `prog8_17ca1d94.c` `func_1d694a`, writer `func_16991`) looks the focused id up in its own
+  app list: a known app gets its label at home `+0x44`/`+0x48` and `+0x90` = 1 (pill drawn; `+0x98` =
+  0 for an app the vehicle locks); an unknown id is treated as "no app" (`0x8451F94F`): label 0 and
+  `+0x90` = 0. `phone.app_focus(id)` (Luau, while our tile has focus; 0 when it leaves) writes our label,
+  `+0x40` = 1 and the bytes `+0x90`/`+0x98` = 1, and writes them again after the script's notifies of
+  those fields. It writes only while `+0x44` holds 0 or our label; a label notify with a stock label
+  ends our focus.
 - **Crash risk.** This is the first core path that writes the title's script heap. It is not run in
   game. Every write is gated by the home class/name, the wrapper and item class type hashes, list
   bounds and null checks, and the whole fill runs under the fault guard; one fault turns the phone

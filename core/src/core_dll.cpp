@@ -4,6 +4,8 @@
 #include <vise/fault_guard.hpp>
 #include <vise/game_ui_runtime.hpp>
 #include <vise/game_watchdog.hpp>
+#include <vise/script_pool_guard.hpp>
+#include <vise/save_blob.hpp>
 #include <vise/hud_hint.hpp>
 #include <vise/interaction_text.hpp>
 #include <vise/outfit_collections.hpp>
@@ -13,6 +15,8 @@
 #include <vise/near_hook.hpp>
 #include <vise/objective_text.hpp>
 #include <vise/offline_core.hpp>
+#include <vise/gps_route.hpp>
+#include <vise/cash.hpp>
 #include <vise/ped_spawn.hpp>
 #include <vise/process_scanner.hpp>
 #include <vise/profile.hpp>
@@ -928,6 +932,10 @@ std::string offer_text_labels(const vise::core::TextLabelsHook& hook,
         state.game = {};
         return "it could not be registered";
     }
+    if (!registry.contains(vise::core::text_label_get_native_hash))
+        (void)registry.register_native(vise::core::text_label_get_native_hash,
+                                       &vise::core::text_label_get_native, &state,
+                                       vise::core::text_label_get_native_name);
     return {};
 }
 
@@ -2507,6 +2515,7 @@ std::string format_config_summary(const vise::core::CoreConfig& config)
            " log_level=" + std::string(log_level_label(config.min_log_level)) +
            " enable_luau_watch=" + std::string(config.enable_luau_watch ? "true" : "false") +
            " enable_overlay=" + std::string(config.enable_overlay ? "true" : "false") +
+           " picture_gate=" + std::string(config.picture_gate ? "true" : "false") +
            (config.stop_game_watchdog ? " stop_game_watchdog=true" : "") +
            " profiles_dir='" + config.profiles_dir +
            "' plugins_dir='" + config.plugins_dir +
@@ -3006,6 +3015,8 @@ private:
             TimecycleHookRemoval timecycle_hook_removal{timecycle_hook_state};
             vise::core::PedSpawnNative ped_spawn_state{};
             vise::core::ObjectiveTextNative objective_text_state{};
+            vise::core::GpsRouteNative gps_route_state{};
+            vise::core::CashNative cash_state{};
             bool text_labels_offered = false;
             vise::core::NativeRegistry native_registry{};
             std::unordered_map<uint64_t, std::string_view> known_native_names;
@@ -3379,6 +3390,26 @@ private:
                 }
             }
 
+            if (const char* refused = vise::core::install_script_pool_guard(
+                    matched_base, match->identity.image_size,
+                    [](bool warn, const char* line) {
+                        log_runtime_message(warn ? VISE_LOG_WARN : VISE_LOG_INFO, line);
+                    })) {
+                log(VISE_LOG_WARN, std::string("script pool guard not installed: ") + refused);
+            } else {
+                log(VISE_LOG_INFO, "script pool guard installed (load teardown assert, pool sampler)");
+            }
+
+            if (const char* refused = vise::core::install_save_blob(
+                    matched_base,
+                    [](bool warn, const char* line) {
+                        log_runtime_message(warn ? VISE_LOG_WARN : VISE_LOG_INFO, line);
+                    })) {
+                log(VISE_LOG_WARN, std::string("save blob not installed: ") + refused);
+            } else {
+                log(VISE_LOG_INFO, "save blob installed (story saves carry our blob)");
+            }
+
             // VISE::_SHOW_HINT, the game's own hint box: offered only when the
             // profile's hooks.hud_hint names its game code and every code check
             // there matches, or its code patterns found it.
@@ -3547,6 +3578,40 @@ private:
                 }
             }
 
+            if (matched_profile->build == "1.0.2.1" &&
+                native_registry.contains(vise::core::gps_route_init_params_hash) &&
+                native_registry.contains(vise::core::gps_route_start_hash) &&
+                !native_registry.contains(vise::core::gps_route_native_hash)) {
+                gps_route_state.natives = &native_registry;
+                if (native_registry.register_native(vise::core::gps_route_native_hash,
+                                                    &vise::core::gps_route_native,
+                                                    &gps_route_state,
+                                                    vise::core::gps_route_native_name) == VISE_OK)
+                    log(VISE_LOG_INFO, std::string(vise::core::gps_route_native_name) + " ready");
+            } else {
+                log(VISE_LOG_INFO, std::string(vise::core::gps_route_native_name) +
+                                       " not offered");
+            }
+
+            if (matched_profile->build == "1.0.2.1" &&
+                !native_registry.contains(vise::core::cash_native_hash)) {
+                if (const char* refused =
+                        vise::core::cash_check_code(static_cast<uintptr_t>(matched_base))) {
+                    log(VISE_LOG_WARN, std::string(vise::core::cash_native_name) +
+                                           " not offered: " + refused);
+                } else {
+                    cash_state.image_base = static_cast<uintptr_t>(matched_base);
+                    cash_state.notify_field = &vise::core::game_ui_notify_field;
+                    cash_state.log = [](bool warn, const char* line) {
+                        log_runtime_message(warn ? VISE_LOG_WARN : VISE_LOG_INFO, line);
+                    };
+                    if (native_registry.register_native(vise::core::cash_native_hash,
+                                                        &vise::core::cash_native, &cash_state,
+                                                        vise::core::cash_native_name) == VISE_OK)
+                        log(VISE_LOG_INFO, std::string(vise::core::cash_native_name) + " ready");
+                }
+            }
+
             log(VISE_LOG_INFO,
                 "live native discovery complete: named=" + std::to_string(named_natives) +
                     ", pdata_total=" + std::to_string(pdata_discovered.size()) +
@@ -3568,6 +3633,8 @@ private:
             vise::core::InlineHook button_event_hook{};
             vise::core::InlineHook radio_parser_hook{};
             vise::core::InlineHook asset_override_hook{};
+            vise::core::NearHook picture_ready_hook{};
+            vise::core::InlineHook picture_size_hook{};
             vise::core::InlineHook pause_parse_hook{};
             vise::core::InlineHook pause_attach_hook{};
             vise::core::InlineHook pause_send_hook{};
@@ -3746,14 +3813,53 @@ private:
                     reinterpret_cast<void*>(&vise::core::game_ui_asset_override),
                     asset_prologue, asset_prologue.size(), &hook_error, &asset_trampoline);
                 if (asset_ok) {
-                    // Asset lookup only. The ready/natural-size gate hooks are
-                    // needed for picture-sized elements; the wallpaper is
-                    // screen-sized, and those hooks faulted at boot.
-                    vise::core::game_ui_override_hook_install(asset_trampoline.load(), nullptr,
-                                                              nullptr);
+                    // Picture gate: an image element asks the ready test before
+                    // it ever reaches the asset lookup, and our keys are not in
+                    // the title's asset table. The ready test is hot on the UI
+                    // thread, so it gets the NearHook (threads suspended, one
+                    // atomic word); natural size takes two arguments, which the
+                    // NearHook stub would clobber.
+                    constexpr std::array<uint8_t, 15> ready_prologue = {
+                        0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+                        0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30,
+                    };
+                    constexpr std::array<uint8_t, 15> size_prologue = {
+                        0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0xC7, 0x01,
+                        0x00, 0x00, 0x00, 0x00, 0x48, 0x85, 0xD2,
+                    };
+                    std::string gate_error = "picture_gate=false in vise.ini";
+                    const bool size_ok = config.picture_gate && picture_size_hook.install(
+                        reinterpret_cast<void*>(
+                            static_cast<uintptr_t>(matched_base + 0x15BE960u)),
+                        reinterpret_cast<void*>(&vise::core::game_ui_picture_size),
+                        size_prologue, size_prologue.size(), &gate_error,
+                        &vise::core::game_ui_picture_size_original());
+                    const bool ready_ok = size_ok && picture_ready_hook.install(
+                        reinterpret_cast<void*>(
+                            static_cast<uintptr_t>(matched_base + 0x13B8A20u)),
+                        reinterpret_cast<void*>(&vise::core::game_ui_picture_ready),
+                        nullptr, ready_prologue, 6u, &gate_error,
+                        &vise::core::game_ui_picture_ready_original());
+                    if (!ready_ok) {
+                        (void)picture_size_hook.uninstall();
+                        vise::core::game_ui_picture_ready_original().store(
+                            nullptr, std::memory_order_release);
+                        vise::core::game_ui_picture_size_original().store(
+                            nullptr, std::memory_order_release);
+                    }
+                    vise::core::game_ui_override_hook_install(
+                        asset_trampoline.load(),
+                        vise::core::game_ui_picture_ready_original().load(),
+                        vise::core::game_ui_picture_size_original().load());
                     override_ok = true;
-                    log(VISE_LOG_INFO,
-                        "game ui: picture asset override installed (gate off)");
+                    if (ready_ok) {
+                        log(VISE_LOG_INFO,
+                            "game ui: picture asset override installed (gate on)");
+                    } else {
+                        log(VISE_LOG_WARN,
+                            "game ui: picture asset override installed (gate off: " +
+                                gate_error + ")");
+                    }
                 } else {
                     log(VISE_LOG_WARN,
                         "game ui: picture asset override not installed: " + hook_error);

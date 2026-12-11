@@ -1143,10 +1143,10 @@ bool test_picture_insertion()
     CHECK(api->picture_bind(api->ctx, asset_key, key) == VISE_OK);
     game_ui_set_override_ready(runtime, true);
     uint64_t reference[2] = {0u, asset_key};
-    CHECK(game_ui_picture_ready(reference) == 4);
-    uint16_t size[2] = {0u, 0u};
-    CHECK(game_ui_picture_size(size, asset_key));
-    CHECK(size[0] == 2u && size[1] == 2u);
+    CHECK(game_ui_picture_ready(reference, nullptr) == 1);
+    float size[2] = {0.0f, 0.0f};
+    game_ui_picture_size(size, asset_key);
+    CHECK(size[0] == 2.0f && size[1] == 2.0f);
     game_ui_set_override_ready(runtime, false);
 
     CHECK(api->picture_release(api->ctx, key) == VISE_OK);
@@ -2329,7 +2329,10 @@ bool test_phone_app_grid()
     // An app with no picture key clones the template's stock icon so it stays
     // visible instead of drawing a blank cell (or a lone dot).
     uint32_t stock = 0u;
-    CHECK(api->phone_app_add(api->ctx, "vise_stock", "Stock", 0u, &stock) == VISE_OK);
+    uint32_t bad_label = 0u;
+    CHECK(api->phone_app_add(api->ctx, "vise_bad", "#1234ABCZ", 0u, &bad_label) ==
+          VISE_ERR_INVALID_ARG);
+    CHECK(api->phone_app_add(api->ctx, "vise_stock", "#1234ABCD", 0u, &stock) == VISE_OK);
     CHECK(stock != 0u);
     uint64_t clear_stock[1] = {reinterpret_cast<uint64_t>(home) + 8u + 0x28u};
     void* clear_stock_cell[1] = {clear_stock};
@@ -2344,6 +2347,7 @@ bool test_phone_app_grid()
     auto* const stock_item = *reinterpret_cast<uint8_t**>(stock_wrapper + 8u);
     CHECK(stock_item != nullptr);
     CHECK(*reinterpret_cast<uint32_t*>(stock_item + 8u) == stock);
+    CHECK(*reinterpret_cast<uint32_t*>(stock_item + 0xCu) == 0x1234ABCDu); // game label as given
     CHECK(*reinterpret_cast<uint64_t*>(stock_item + 0x10u) == 0x3001ull); // template icon
     CHECK(stock_item[0x18u] == 0u);                                     // no dot
     CHECK(api->phone_app_remove(api->ctx, stock) == VISE_OK);
@@ -3142,9 +3146,10 @@ bool test_teardown_clears_active_runtime_and_null_image_base()
     // After temp is destroyed, detours must not touch freed memory.
     game_ui_override_hook_install(nullptr, nullptr, nullptr);
     uint64_t ref[2] = {0u, 0x1234ull};
-    CHECK(game_ui_picture_ready(ref) == 0);
-    uint16_t sz[2] = {0u, 0u};
-    CHECK(!game_ui_picture_size(sz, 0x1234ull));
+    CHECK(game_ui_picture_ready(ref, nullptr) == 0);
+    float sz[2] = {1.0f, 1.0f};
+    game_ui_picture_size(sz, 0x1234ull);
+    CHECK(sz[0] == 0.0f && sz[1] == 0.0f);
     game_ui_radio_hook_install(nullptr);
     game_ui_radio_parser(nullptr, nullptr);
     game_ui_settings_hook_install(nullptr, nullptr);

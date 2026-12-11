@@ -298,6 +298,11 @@ CoreConfigResult parse_core_config(std::string_view ini_text)
             if (!parse_bool(value, enabled))
                 return make_error(line_number, "enable_overlay must be true, false, 1, or 0");
             parsed.enable_overlay = enabled;
+        } else if (key == "picture_gate") {
+            bool enabled = true;
+            if (!parse_bool(value, enabled))
+                return make_error(line_number, "picture_gate must be true, false, 1, or 0");
+            parsed.picture_gate = enabled;
         } else if (key == "stop_game_watchdog") {
             bool enabled = false;
             if (!parse_bool(value, enabled))
