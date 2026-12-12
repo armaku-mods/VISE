@@ -153,6 +153,9 @@ $viseIniText = @(
     'tick_hz = 60'
     'log_level = info'
     'enable_luau_watch = true'
+    ''
+    '[luau]'
+    'max_scripts = 64'
 ) -join "`n"
 $viseIniText += "`n"
 $viseIniBytes = $Utf8NoBom.GetBytes($viseIniText)
