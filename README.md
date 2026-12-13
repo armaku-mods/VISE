@@ -1,3 +1,8 @@
+> **Superseded.** This repository held the VISE 0.4.0-ober builds for Ober Driver 0.1.x. Everything Ober took from
+> them is in the official VISE since 0.5.0: use [letilav0/VISE](https://github.com/letilav0/VISE/releases/latest)
+> with [Ober Driver 0.2.0](https://github.com/armaku-mods/OberDriver/releases/latest) or newer. This repository is
+> archived.
+
 <div align="center">
 
 <img alt="VISE — VI Script Extender" src="docs/assets/banner.jpg" width="100%">
